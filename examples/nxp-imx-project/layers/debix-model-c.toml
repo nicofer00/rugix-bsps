@@ -1,0 +1,13 @@
+parent = "base"
+
+recipes = [
+    "bsp-setup",
+    "core/set-hostname",
+]
+
+[parameters."bsp-setup"]
+bsp_board = "debix-model-c"
+bsp_release = "6.1.36-2.1.0"
+
+[parameters."core/set-hostname"]
+hostname = "debix-model-c"

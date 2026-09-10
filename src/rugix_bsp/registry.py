@@ -52,16 +52,27 @@ def _parse_board_toml(path: Path, family: BoardFamily) -> Board:
 
 
 def _parse_repos_section(repos_data: dict[str, Any]) -> dict[str, Any]:
-    """Convert a TOML repos section into Kas repo entries."""
+    """Convert a TOML repos section into Kas repo entries.
+
+    Supports either a remote ``url`` (optionally with commit/branch/tag) or a
+    local Kas ``path`` relative to the Kas work directory.
+    """
     result: dict[str, Any] = {}
     for repo_name, repo_def in repos_data.items():
-        kas_repo: dict[str, Any] = {"url": repo_def["url"]}
-        if "commit" in repo_def:
-            kas_repo["commit"] = repo_def["commit"]
-        if "branch" in repo_def:
-            kas_repo["branch"] = repo_def["branch"]
-        if "tag" in repo_def:
-            kas_repo["tag"] = repo_def["tag"]
+        if "path" in repo_def:
+            kas_repo: dict[str, Any] = {"path": repo_def["path"]}
+        elif "url" in repo_def:
+            kas_repo = {"url": repo_def["url"]}
+            if "commit" in repo_def:
+                kas_repo["commit"] = repo_def["commit"]
+            if "branch" in repo_def:
+                kas_repo["branch"] = repo_def["branch"]
+            if "tag" in repo_def:
+                kas_repo["tag"] = repo_def["tag"]
+        else:
+            raise ValueError(
+                f"Repo '{repo_name}' must specify either 'url' or 'path'"
+            )
         if "layers" in repo_def:
             kas_repo["layers"] = {layer: None for layer in repo_def["layers"]}
         result[repo_name] = kas_repo

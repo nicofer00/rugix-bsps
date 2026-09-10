@@ -17,7 +17,7 @@ from rugix_bsp.models import (
 
 _NXP_MANIFEST = (
     "https://raw.githubusercontent.com/nxp-imx/imx-manifest"
-    "/imx-linux-scarthgap/imx-{version}.xml"
+    "/imx-linux-{yocto}/imx-{version}.xml"
 )
 
 # Partition type UUID for Microsoft Basic Data — used for the FAT config
@@ -45,8 +45,8 @@ _MANIFEST_EXCLUDE = {
     "meta-nxp-connectivity",
 }
 
-# Repos that contain multiple Yocto layers in subdirectories.
-_NXP_LAYERS = {
+# Shared multi-layer repo layout (scarthgap / mickledore differ only in meta-imx).
+_NXP_LAYERS_COMMON = {
     "poky": ["meta", "meta-poky", "meta-yocto-bsp"],
     "meta-openembedded": [
         "meta-oe",
@@ -56,16 +56,32 @@ _NXP_LAYERS = {
         "meta-filesystems",
     ],
     "meta-arm": ["meta-arm", "meta-arm-toolchain"],
+}
+
+# Scarthgap+ meta-imx layout.
+_NXP_LAYERS_SCARTHGAP = {
+    **_NXP_LAYERS_COMMON,
     "meta-imx": ["meta-imx-bsp", "meta-imx-sdk"],
 }
 
+# Mickledore / LF 6.1.x meta-imx layout.
+_NXP_LAYERS_MICKLEDORE = {
+    **_NXP_LAYERS_COMMON,
+    "meta-imx": ["meta-bsp", "meta-sdk"],
+}
 
-def _nxp_release(version: str) -> FamilyRelease:
+
+def _nxp_release(
+    version: str,
+    *,
+    yocto: str = "scarthgap",
+    manifest_layers: dict[str, list[str]] | None = None,
+) -> FamilyRelease:
     return FamilyRelease(
         name=version,
-        manifest_url=_NXP_MANIFEST.format(version=version),
+        manifest_url=_NXP_MANIFEST.format(yocto=yocto, version=version),
         manifest_exclude=_MANIFEST_EXCLUDE,
-        manifest_layers=_NXP_LAYERS,
+        manifest_layers=manifest_layers or _NXP_LAYERS_SCARTHGAP,
         local_conf=_NXP_LOCAL_CONF,
     )
 
@@ -123,6 +139,11 @@ class NxpImxFamily(BoardFamily):
 FAMILY = NxpImxFamily(
     name="nxp-imx",
     releases={
+        "6.1.36-2.1.0": _nxp_release(
+            "6.1.36-2.1.0",
+            yocto="mickledore",
+            manifest_layers=_NXP_LAYERS_MICKLEDORE,
+        ),
         "6.6.36-2.1.0": _nxp_release("6.6.36-2.1.0"),
         "6.6.52-2.2.0": _nxp_release("6.6.52-2.2.0"),
     },

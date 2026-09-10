@@ -11,6 +11,11 @@ layer = "nxp-imx93-frdm"
 architecture = "arm64"
 target = "bsp"
 
+[systems.debix-model-c]
+layer = "debix-model-c"
+architecture = "arm64"
+target = "bsp"
+
 [systems.arduino-portenta-x8]
 layer = "arduino-portenta-x8"
 architecture = "arm64"

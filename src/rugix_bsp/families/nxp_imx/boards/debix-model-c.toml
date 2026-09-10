@@ -1,0 +1,9 @@
+[board]
+machine = "imx93-debix-model-c"
+description = "DEBIX Model C (NXP i.MX93)"
+vendor = "DEBIX"
+support = "community"
+releases = ["6.1.36-2.1.0"]
+
+[repos.meta-debix-model-c]
+path = "meta-debix-model-c"

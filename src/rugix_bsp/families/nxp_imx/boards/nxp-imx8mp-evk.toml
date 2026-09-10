@@ -3,3 +3,4 @@ machine = "imx8mpevk"
 description = "NXP i.MX 8M Plus Evaluation Kit"
 vendor = "NXP"
 support = "community"
+releases = ["6.6.36-2.1.0", "6.6.52-2.2.0"]
