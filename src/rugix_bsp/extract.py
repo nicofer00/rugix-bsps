@@ -137,9 +137,23 @@ def extract_bsp(
 
     dtb_dir = boot_root / "dtbs"
     dtb_dir.mkdir()
-    for dtb in deploy_dir.glob("*.dtb"):
-        if not dtb.is_symlink():
+    # Yocto deploys versioned blobs (e.g. name--PV-PR-MACHINE-DATE.dtb) plus
+    # stable symlinks (name.dtb). U-Boot looks up fdtfile / DEFAULT_FDT_FILE
+    # by the stable name, so pack symlink names (following to content) and
+    # skip the versioned hard files when a stable link exists.
+    packed_targets: set[Path] = set()
+    packed_names: list[str] = []
+    for dtb in sorted(deploy_dir.glob("*.dtb"), key=lambda p: (not p.is_symlink(), p.name)):
+        target = dtb.resolve()
+        if dtb.is_symlink():
+            shutil.copy2(target, dtb_dir / dtb.name)
+            packed_targets.add(target)
+            packed_names.append(dtb.name)
+        elif target not in packed_targets:
+            # No stable symlink for this blob — keep the file as-is.
             shutil.copy2(dtb, dtb_dir / dtb.name)
+            packed_targets.add(target)
+            packed_names.append(dtb.name)
 
     # roots/system/ — kernel modules.
     modules_tar = _find_modules_tar(deploy_dir)
