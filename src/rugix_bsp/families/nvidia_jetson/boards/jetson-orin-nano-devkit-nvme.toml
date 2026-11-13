@@ -1,0 +1,6 @@
+[board]
+machine = "jetson-orin-nano-devkit-nvme"
+description = "NVIDIA Jetson Orin Nano Developer Kit (NVMe rootfs)"
+vendor = "NVIDIA"
+support = "community"
+releases = ["r36.5.2"]

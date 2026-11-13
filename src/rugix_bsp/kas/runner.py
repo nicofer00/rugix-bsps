@@ -115,61 +115,11 @@ class KasRunner:
             self.board.kas_container_distro or self.board.family.kas_container_distro
         )
         env["KAS_CONTAINER_IMAGE_DISTRO"] = distro
-        # #region agent log
-        try:
-            import json
-            import time
-
-            _dbg = {
-                "sessionId": "3b0a0f",
-                "runId": "post-fix",
-                "hypothesisId": "F",
-                "location": "kas/runner.py:_env",
-                "message": "kas env prepared",
-                "data": {
-                    "euid": os.geteuid(),
-                    "user": os.environ.get("USER"),
-                    "kas_allow_root": env.get("KAS_ALLOW_ROOT"),
-                    "kas_allow_root_in_os_environ": os.environ.get("KAS_ALLOW_ROOT"),
-                    "kas_container_engine": env.get("KAS_CONTAINER_ENGINE"),
-                    "work_dir": str(self.work_dir),
-                },
-                "timestamp": int(time.time() * 1000),
-            }
-            with open(
-                "/root/dev/forks/rugix-bsps/.cursor/debug-3b0a0f.log", "a"
-            ) as _f:
-                _f.write(json.dumps(_dbg) + "\n")
-        except Exception:
-            pass
-        # #endregion
         return env
 
     def _kas_cmd(self, *args: str) -> list[str]:
         """Build a kas-container argv with verbose logging enabled."""
-        cmd = ["kas-container", "--log-level", "debug", *args]
-        # #region agent log
-        try:
-            import json
-            import time
-
-            _dbg = {
-                "sessionId": "3b0a0f",
-                "runId": "post-fix",
-                "hypothesisId": "G",
-                "location": "kas/runner.py:_kas_cmd",
-                "message": "kas command",
-                "data": {"cmd": cmd, "euid": os.geteuid()},
-                "timestamp": int(time.time() * 1000),
-            }
-            with open(
-                "/root/dev/forks/rugix-bsps/.cursor/debug-3b0a0f.log", "a"
-            ) as _f:
-                _f.write(json.dumps(_dbg) + "\n")
-        except Exception:
-            pass
-        # #endregion
-        return cmd
+        return ["kas-container", "--log-level", "debug", *args]
 
     def dump_yocto_vars(self) -> dict[str, str]:
         """Dump all Yocto variables via `bitbake -e` (cached)."""
@@ -211,68 +161,12 @@ class KasRunner:
         """Run the full Yocto build and return the deploy directory."""
         config_path = self.generate_config()
         print(f"Generating Kas lockfile for {self.board.name}...")
-        # #region agent log
-        try:
-            import json
-            import shutil as _shutil
-            import time
-
-            _dbg = {
-                "sessionId": "3b0a0f",
-                "runId": "post-fix",
-                "hypothesisId": "C",
-                "location": "kas/runner.py:build",
-                "message": "about to kas-container lock",
-                "data": {
-                    "config_path": str(config_path),
-                    "kas_container_path": _shutil.which("kas-container"),
-                    "euid": os.geteuid(),
-                    "machine_conf": (
-                        self.work_dir
-                        / "meta-debix-model-c"
-                        / "conf"
-                        / "machine"
-                        / "imx93-debix-model-c.conf"
-                    ).read_text()
-                    if (self.work_dir / "meta-debix-model-c").exists()
-                    else None,
-                },
-                "timestamp": int(time.time() * 1000),
-            }
-            with open(
-                "/root/dev/forks/rugix-bsps/.cursor/debug-3b0a0f.log", "a"
-            ) as _f:
-                _f.write(json.dumps(_dbg) + "\n")
-        except Exception:
-            pass
-        # #endregion
         # Stream lock output so progress is visible (do not capture).
         lock_result = subprocess.run(
             self._kas_cmd("lock", str(config_path)),
             check=False,
             env=self._env(),
         )
-        # #region agent log
-        try:
-            import json
-            import time
-
-            _dbg = {
-                "sessionId": "3b0a0f",
-                "runId": "post-fix",
-                "hypothesisId": "H",
-                "location": "kas/runner.py:build:lock",
-                "message": "kas-container lock finished",
-                "data": {"returncode": lock_result.returncode},
-                "timestamp": int(time.time() * 1000),
-            }
-            with open(
-                "/root/dev/forks/rugix-bsps/.cursor/debug-3b0a0f.log", "a"
-            ) as _f:
-                _f.write(json.dumps(_dbg) + "\n")
-        except Exception:
-            pass
-        # #endregion
         if lock_result.returncode != 0:
             raise subprocess.CalledProcessError(
                 lock_result.returncode,
@@ -284,30 +178,6 @@ class KasRunner:
             check=False,
             env=self._env(),
         )
-        # #region agent log
-        try:
-            import json
-            import time
-
-            _dbg = {
-                "sessionId": "3b0a0f",
-                "runId": "post-fix",
-                "hypothesisId": "H",
-                "location": "kas/runner.py:build:build",
-                "message": "kas-container build finished",
-                "data": {
-                    "returncode": build_result.returncode,
-                    "deploy_exists": self.deploy_dir.is_dir(),
-                },
-                "timestamp": int(time.time() * 1000),
-            }
-            with open(
-                "/root/dev/forks/rugix-bsps/.cursor/debug-3b0a0f.log", "a"
-            ) as _f:
-                _f.write(json.dumps(_dbg) + "\n")
-        except Exception:
-            pass
-        # #endregion
         if build_result.returncode != 0:
             raise subprocess.CalledProcessError(
                 build_result.returncode,

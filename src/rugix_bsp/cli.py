@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 from rugix_bsp.models import Board, FamilyRelease
 from rugix_bsp.registry import build_matrix, discover_all
+
+_DEFAULT_REGISTRY = os.environ.get("RUGIX_BSP_REGISTRY", "ghcr.io/rugix/rugix-bsps")
 
 
 def _resolve_board_release(
@@ -45,8 +48,7 @@ def cmd_list(args: argparse.Namespace) -> None:
     matrix = build_matrix(boards)
     for board, release in sorted(matrix, key=lambda x: (x[0].name, x[1].name)):
         print(
-            f"  {board.name:<30} {release.name:<20} "
-            f"{board.support:<12} {board.machine}"
+            f"  {board.name:<30} {release.name:<20} {board.support:<12} {board.machine}"
         )
 
 
@@ -155,9 +157,7 @@ def cmd_kas_config(args: argparse.Namespace) -> None:
         print(f"{board.name} ({release.name}): {config_path}")
 
 
-def _parse_archive_name(
-    filename: str, boards: list[Board]
-) -> tuple[Board, str] | None:
+def _parse_archive_name(filename: str, boards: list[Board]) -> tuple[Board, str] | None:
     """Parse board name and release from a <board>_<release>.bsp.tar.gz filename."""
     stem = filename.removesuffix(".tar.gz").removesuffix(".bsp")
     parts = stem.split("_", 1)
@@ -275,12 +275,12 @@ def main(argv: list[str] | None = None) -> None:
     p_push.add_argument("--board", help="Board name (auto-detected from filename)")
     p_push.add_argument("--release", help="Release name")
     p_push.add_argument("--version", help="Version tag (default: today's date)")
-    p_push.add_argument("--registry", default="ghcr.io/rugix/rugix-bsps")
+    p_push.add_argument("--registry", default=_DEFAULT_REGISTRY)
 
     p_detect = sub.add_parser(
         "detect-changes", help="Output JSON matrix of changed boards"
     )
-    p_detect.add_argument("--registry", default="ghcr.io/rugix/rugix-bsps")
+    p_detect.add_argument("--registry", default=_DEFAULT_REGISTRY)
     p_detect.add_argument("--work-dir", default="build")
 
     p_manifest = sub.add_parser(

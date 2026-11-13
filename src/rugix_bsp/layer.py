@@ -43,6 +43,13 @@ def assemble_layer(
         files_dir = layer_dir / "recipes-bsp" / "rugix-boot-script" / "files"
         files_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(boot_cmd, files_dir / "boot.cmd")
+    else:
+        # Families without boot.cmd (e.g. Jetson UEFI) must not ship the
+        # U-Boot script recipe — BitBake parses all layer .bb files and would
+        # fail on the missing file://boot.cmd SRC_URI entry.
+        boot_script_dir = layer_dir / "recipes-bsp" / "rugix-boot-script"
+        if boot_script_dir.exists():
+            shutil.rmtree(boot_script_dir)
 
     # 3. Generate kernel bbappend for the board's kernel recipe.
     kernel_dir = layer_dir / "recipes-kernel" / "linux"
