@@ -1,0 +1,13 @@
+[Unit]
+Description=Mark the committed Rugix slot as successfully booted (NVIDIA rootfs A/B)
+After=local-fs.target
+ConditionPathExists=/usr/sbin/nvbootctrl
+
+[Service]
+Type=oneshot
+RuntimeDirectory=nv_boot_control
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/lib/rugix/nvbootctrl-flow boot_verify
+
+[Install]
+WantedBy=multi-user.target

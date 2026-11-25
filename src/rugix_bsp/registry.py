@@ -26,6 +26,10 @@ def _parse_board_toml(path: Path, family: BoardFamily) -> Board:
     releases = board_data.get("releases")
     extra_local_conf = board_data.get("extra-local-conf", "")
     kas_container_distro = board_data.get("kas-container-distro")
+    boot_flow = board_data.get("boot-flow")
+    extra_kas_targets: list[str] = board_data.get("extra-kas-targets", [])
+    kernel_fragments: list[str] = board_data.get("kernel-fragments", [])
+    layer_overlay = board_data.get("layer-overlay")
 
     repo_groups: list[str] = board_data.get("repo-groups", [])
     extra_repos = _parse_repos_section(data.get("repos", {}))
@@ -48,6 +52,10 @@ def _parse_board_toml(path: Path, family: BoardFamily) -> Board:
         release_repos=release_repos,
         extra_local_conf=extra_local_conf,
         kas_container_distro=kas_container_distro,
+        boot_flow=boot_flow,
+        extra_kas_targets=extra_kas_targets,
+        kernel_fragments=kernel_fragments,
+        layer_overlay=layer_overlay,
     )
 
 
@@ -70,9 +78,7 @@ def _parse_repos_section(repos_data: dict[str, Any]) -> dict[str, Any]:
             if "tag" in repo_def:
                 kas_repo["tag"] = repo_def["tag"]
         else:
-            raise ValueError(
-                f"Repo '{repo_name}' must specify either 'url' or 'path'"
-            )
+            raise ValueError(f"Repo '{repo_name}' must specify either 'url' or 'path'")
         if "layers" in repo_def:
             kas_repo["layers"] = {layer: None for layer in repo_def["layers"]}
         result[repo_name] = kas_repo

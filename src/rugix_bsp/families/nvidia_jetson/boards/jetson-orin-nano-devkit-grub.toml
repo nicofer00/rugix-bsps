@@ -1,0 +1,12 @@
+[board]
+machine = "jetson-orin-nano-devkit"
+description = "NVIDIA Jetson Orin Nano Developer Kit (Rugix GRUB boot flow, experimental)"
+vendor = "NVIDIA"
+support = "community"
+releases = ["r36.5.2"]
+# UEFI (QSPI) -> Rugix GRUB on the config partition (ESP) -> boot-a/b.
+# NVIDIA rootfs A/B stays off; the QSPI bootloader chain is independent.
+boot-flow = "grub"
+extra-kas-targets = ["virtual/dtb", "nvidia-kernel-oot", "tegra-firmware"]
+kernel-fragments = ["tegra-rugix-boot.cfg"]
+layer-overlay = "layer"

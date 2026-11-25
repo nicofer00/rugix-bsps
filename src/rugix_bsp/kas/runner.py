@@ -145,7 +145,7 @@ class KasRunner:
 
     def resolve(self) -> ResolvedConfig:
         """Resolve build-output-dependent config from Yocto variables."""
-        return self.board.family.resolve(self.dump_yocto_vars())
+        return self.board.family.resolve_for_board(self.board, self.dump_yocto_vars())
 
     def lock(self) -> Path:
         """Generate the Kas lockfile with exact commit hashes."""

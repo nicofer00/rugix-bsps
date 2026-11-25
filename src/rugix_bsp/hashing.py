@@ -51,4 +51,13 @@ def _board_canonical(board: Board, release: FamilyRelease) -> str:
         "extra_repos": board.extra_repos,
         "extra_local_conf": board.extra_local_conf,
     }
+    # Only add keys a board sets, so existing boards keep their hashes.
+    if board.boot_flow is not None:
+        data["boot_flow"] = board.boot_flow
+    if board.extra_kas_targets:
+        data["extra_kas_targets"] = board.extra_kas_targets
+    if board.kernel_fragments:
+        data["kernel_fragments"] = board.kernel_fragments
+    if board.layer_overlay is not None:
+        data["layer_overlay"] = board.layer_overlay
     return json.dumps(data, sort_keys=True)

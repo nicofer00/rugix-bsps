@@ -1,0 +1,197 @@
+#!/bin/sh
+# Rugix Ctrl custom boot flow controller for Jetson Orin (BSP variant: nvbootctrl).
+#
+# Maps Rugix boot groups onto NVIDIA's rootfs A/B (L4TLauncher + UEFI variables):
+#   group "a" = rootfs slot 0 = GPT partition "APP"
+#   group "b" = rootfs slot 1 = GPT partition "APP_b"
+#
+# Protocol (rugix-ctrl custom boot flow): the operation is $1, the boot group
+# (if any) is $2. Operations print JSON on stdout: {"group":"a"} for
+# get_default/get_active, {} for the others. Unknown operations print nothing.
+# Diagnostics go to stderr.
+#
+# Commit model: NVIDIA's set-active-boot-slot is persistent, so the committed
+# ("default") group is kept in a state file on the data partition. L4TLauncher
+# decrements a per-slot retry counter on every boot until the OS calls
+# mark-boot-successful. `boot_verify` (rugix-nvboot-verify.service) marks the
+# boot successful only when the running slot is the committed one; an
+# uncommitted trial is left unmarked, so after the retry count runs out
+# L4TLauncher falls back to the other (committed) slot.
+set -eu
+
+NVBOOTCTRL="${NVBOOTCTRL:-/usr/sbin/nvbootctrl}"
+CONF_DIR="${NV_BOOT_CONTROL_DIR:-/run/nv_boot_control}"
+CONF="${CONF_DIR}/nv_boot_control.conf"
+EFIVARS="${EFIVARS_DIR:-/sys/firmware/efi/efivars}"
+NV_GUID="781e084c-a330-417c-b678-38e696380cb9"
+STATE_DIR="${RUGIX_JETSON_STATE:-/run/rugix/mounts/data/rugix-jetson}"
+DEFAULT_FILE="${STATE_DIR}/default-group"
+
+log() { echo "nvbootctrl-flow: $*" >&2; }
+die() { log "$*"; exit 1; }
+
+# Read a string UEFI variable (efivarfs: 4 attribute bytes, then the value).
+efi_string() {
+    var="${EFIVARS}/$1-${NV_GUID}"
+    [ -r "$var" ] || return 1
+    tail -c +5 "$var" | tr -d '\000'
+}
+
+# nvbootctrl needs /etc/nv_boot_control.conf (a symlink to $CONF). meta-tegra's
+# setup-nv-boot-control writes it from tegra-boardspec at boot; here the board
+# spec comes from the UEFI variable that JetPack/meta-tegra set on first boot.
+ensure_conf() {
+    [ -s "$CONF" ] && return 0
+    tnspec="$(efi_string TegraPlatformSpec)" ||
+        die "TegraPlatformSpec UEFI variable not found; cannot write $CONF"
+    compat="$(efi_string TegraPlatformCompatSpec || true)"
+    root_src="$(findmnt -n -o SOURCE --target / 2>/dev/null || true)"
+    storage=""
+    if [ -b "$root_src" ]; then
+        storage="$(lsblk -nso NAME,TYPE "$root_src" | awk '$2 == "disk" {print $1}' | tail -n 1)"
+    fi
+    mkdir -p "$CONF_DIR"
+    {
+        # TegraPlatformSpec already ends with "-<machine>-".
+        echo "TNSPEC ${tnspec}${ROOTFS_BOOTDEV:-mmcblk1p1}"
+        [ -n "$compat" ] && echo "COMPATIBLE_SPEC ${compat}"
+        [ -n "$storage" ] && echo "TEGRA_BOOT_STORAGE ${storage}"
+        echo "TEGRA_CHIPID 0x23"
+        echo "TEGRA_OTA_BOOT_DEVICE /dev/mtdblock0"
+        echo "TEGRA_OTA_GPT_DEVICE /dev/mtdblock0"
+    } >"$CONF.tmp"
+    mv "$CONF.tmp" "$CONF"
+}
+
+nvb() {
+    ensure_conf
+    "$NVBOOTCTRL" -t rootfs "$@"
+}
+
+group_to_slot() {
+    case "$1" in
+        a) echo 0 ;;
+        b) echo 1 ;;
+        *) die "unknown boot group '$1'" ;;
+    esac
+}
+
+slot_to_group() {
+    case "$1" in
+        0) echo a ;;
+        1) echo b ;;
+        *) die "unexpected rootfs slot '$1'" ;;
+    esac
+}
+
+partlabel_for() {
+    case "$1" in
+        a) echo APP ;;
+        b) echo APP_b ;;
+    esac
+}
+
+current_group() {
+    slot="$(nvb get-current-slot | tr -dc '0-9')"
+    slot_to_group "$slot"
+}
+
+# Committed group; before the first commit it is whatever is running.
+default_group() {
+    if [ -s "$DEFAULT_FILE" ]; then
+        tr -dc 'ab' <"$DEFAULT_FILE"
+    else
+        current_group
+    fi
+}
+
+set_default_group() {
+    mkdir -p "$STATE_DIR"
+    printf '%s\n' "$1" >"$DEFAULT_FILE.tmp"
+    mv "$DEFAULT_FILE.tmp" "$DEFAULT_FILE"
+    sync
+}
+
+# Point the freshly written slot's extlinux.conf at its own partition.
+patch_root() {
+    group="$1"
+    label="$(partlabel_for "$group")"
+    dev="/dev/disk/by-partlabel/${label}"
+    [ -b "$dev" ] || die "partition ${label} not found (${dev})"
+    mnt="$(mktemp -d)"
+    trap 'umount "$mnt" 2>/dev/null || true; rmdir "$mnt" 2>/dev/null || true' EXIT
+    mount -o rw "$dev" "$mnt"
+    cfg="$mnt/boot/extlinux/extlinux.conf"
+    [ -f "$cfg" ] || die "no extlinux.conf in ${label}"
+    sed -i -E "s/root=PARTLABEL=APP(_b)?([[:space:]]|\$)/root=PARTLABEL=${label}\\2/" "$cfg"
+    grep -q "root=PARTLABEL=${label}" "$cfg" || die "failed to set root=PARTLABEL=${label}"
+    sync
+    umount "$mnt"
+    rmdir "$mnt"
+    trap - EXIT
+    log "extlinux.conf in ${label} now boots root=PARTLABEL=${label}"
+}
+
+op="${1:-}"
+arg="${2:-}"
+
+case "$op" in
+    capabilities)
+        printf '{}'
+        ;;
+    get_active)
+        printf '{"group":"%s"}' "$(current_group)"
+        ;;
+    get_default)
+        printf '{"group":"%s"}' "$(default_group)"
+        ;;
+    set_try_next)
+        slot="$(group_to_slot "$arg")"
+        nvb set-active-boot-slot "$slot" >&2
+        log "rootfs slot ${slot} (group ${arg}) set active for the next boot"
+        printf '{}'
+        ;;
+    commit)
+        set_default_group "$arg"
+        nvb mark-boot-successful >&2
+        log "committed group ${arg}"
+        printf '{}'
+        ;;
+    mark_good)
+        if [ "$arg" = "$(current_group)" ]; then
+            nvb mark-boot-successful >&2
+        fi
+        printf '{}'
+        ;;
+    mark_bad)
+        slot="$(group_to_slot "$arg")"
+        nvb set-slot-as-unbootable "$slot" >&2
+        printf '{}'
+        ;;
+    pre_install)
+        printf '{}'
+        ;;
+    post_install)
+        patch_root "$arg"
+        printf '{}'
+        ;;
+    boot_verify)
+        # Not a rugix-ctrl operation: run once per boot by
+        # rugix-nvboot-verify.service.
+        active="$(current_group)"
+        if [ ! -s "$DEFAULT_FILE" ]; then
+            set_default_group "$active"
+        fi
+        committed="$(default_group)"
+        if [ "$active" = "$committed" ]; then
+            nvb mark-boot-successful >&2
+            log "booted committed group ${active}; marked successful"
+        else
+            log "trial boot of group ${active} (committed: ${committed}); not marking" \
+                "successful, L4TLauncher falls back unless 'rugix-ctrl system commit' runs"
+        fi
+        ;;
+    *)
+        # Unknown or optional operation (e.g. reboot): let rugix-ctrl default.
+        ;;
+esac

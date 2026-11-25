@@ -55,6 +55,31 @@ class ResolvedConfig:
     system_toml: str = ""
     bootstrapping_toml: str = ""
     bundle_payloads: list[BundlePayload] = field(default_factory=list)
+    # Rugix Ctrl boot flow the archive is built for. Only "uboot" ships the
+    # U-Boot boot script (boot.scr) and fw_env.config.
+    boot_flow: str = "uboot"
+    # Archive path (relative to the archive root, e.g. "roots/boot/x.dtb") ->
+    # file in the Yocto deploy directory (relative path, symlinks followed).
+    deploy_files: dict[str, str] = field(default_factory=dict)
+    # Archive path -> file in the family package directory (mode preserved).
+    family_files: dict[str, str] = field(default_factory=dict)
+    # Archive path -> generated text content.
+    generated_files: dict[str, str] = field(default_factory=dict)
+    # Archive path -> pinned download (verified by SHA-256).
+    remote_files: dict[str, RemoteFile] = field(default_factory=dict)
+    # Archive path -> symlink target.
+    symlinks: dict[str, str] = field(default_factory=dict)
+    # Deploy-directory tarballs extracted into roots/system (paths in the
+    # tarball are relative to the root filesystem, e.g. ./usr/lib/...).
+    system_tarballs: list[str] = field(default_factory=list)
+
+
+@dataclass
+class RemoteFile:
+    """A file downloaded at extract time and verified against a pinned hash."""
+
+    url: str
+    sha256: str
 
 
 @dataclass
@@ -124,6 +149,16 @@ class BoardFamily:
         """
         return ResolvedConfig()
 
+    def resolve_for_board(
+        self, board: Board, metadata: dict[str, Any]
+    ) -> ResolvedConfig:
+        """Resolve config for a specific board.
+
+        Families whose boards differ in more than build inputs (e.g. boot
+        flow variants) override this; the default ignores the board.
+        """
+        return self.resolve(metadata)
+
 
 @dataclass
 class Board:
@@ -141,6 +176,14 @@ class Board:
     release_repos: dict[str, dict[str, Any]] = field(default_factory=dict)
     extra_local_conf: str = ""
     kas_container_distro: str | None = None
+    # Optional per-board boot flow variant, interpreted by the family.
+    boot_flow: str | None = None
+    # Bitbake targets built in addition to the family/release targets.
+    extra_kas_targets: list[str] = field(default_factory=list)
+    # Kernel config fragments (files in the family's kernel/ directory).
+    kernel_fragments: list[str] = field(default_factory=list)
+    # Family sub-directory copied over meta-rugix-bsp (bbappends etc.).
+    layer_overlay: str | None = None
 
     def repos_for_release(self, release_name: str) -> dict[str, Any]:
         """Return extra repos for a specific release."""

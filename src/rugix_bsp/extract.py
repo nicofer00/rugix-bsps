@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
 import shutil
 import tarfile
+import urllib.request
 from pathlib import Path
 
 from rugix_bsp.archive import pack_bsp
-from rugix_bsp.layer import REPO_ROOT
-from rugix_bsp.models import Board, FamilyRelease, ResolvedConfig
+from rugix_bsp.layer import REPO_ROOT, family_dir
+from rugix_bsp.models import Board, FamilyRelease, RemoteFile, ResolvedConfig
 
 
 def _find_file(deploy_dir: Path, name: str) -> Path | None:
@@ -121,8 +124,10 @@ def extract_bsp(
     system_root.mkdir(parents=True)
     artifacts_dir.mkdir(parents=True)
 
-    # roots/config/ — boot script and bootstrap marker.
-    boot_scr = _find_file(deploy_dir, "boot.scr")
+    uses_uboot = resolved.boot_flow == "uboot"
+
+    # roots/config/ — boot script (U-Boot only) and bootstrap marker.
+    boot_scr = _find_file(deploy_dir, "boot.scr") if uses_uboot else None
     if boot_scr is not None:
         shutil.copy2(boot_scr, config_root / "boot.scr")
     (config_root / ".rugix").mkdir()
@@ -143,7 +148,9 @@ def extract_bsp(
     # skip the versioned hard files when a stable link exists.
     packed_targets: set[Path] = set()
     packed_names: list[str] = []
-    for dtb in sorted(deploy_dir.glob("*.dtb"), key=lambda p: (not p.is_symlink(), p.name)):
+    for dtb in sorted(
+        deploy_dir.glob("*.dtb"), key=lambda p: (not p.is_symlink(), p.name)
+    ):
         target = dtb.resolve()
         if dtb.is_symlink():
             shutil.copy2(target, dtb_dir / dtb.name)
@@ -174,8 +181,11 @@ def extract_bsp(
 
     # U-Boot environment config.
     fw_env = REPO_ROOT / "templates" / "fw_env.config"
-    if fw_env.exists():
+    if uses_uboot and fw_env.exists():
         shutil.copy2(fw_env, system_root / "etc" / "fw_env.config")
+
+    # Family-specified extras (boot loaders, boot scripts, controllers, ...).
+    _stage_extras(board, resolved, deploy_dir, staging, system_root)
 
     # artifacts/firmware/
     for blob in resolved.disk_layout.raw_blobs:
@@ -201,6 +211,72 @@ def extract_bsp(
     result = pack_bsp(board, release, resolved, staging, output, build_hash=build_hash)
     shutil.rmtree(staging)
     return result
+
+
+def _staging_path(staging: Path, archive_path: str) -> Path:
+    """Resolve an archive-relative path inside the staging directory."""
+    dest = (staging / archive_path).resolve()
+    if not dest.is_relative_to(staging.resolve()):
+        raise ValueError(f"archive path escapes the archive: {archive_path!r}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    return dest
+
+
+def _download(remote: RemoteFile, dest: Path) -> None:
+    """Download a pinned file and verify its SHA-256."""
+    with urllib.request.urlopen(remote.url, timeout=60) as response:  # noqa: S310
+        data = response.read()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != remote.sha256:
+        raise ValueError(
+            f"checksum mismatch for {remote.url}: "
+            f"expected {remote.sha256}, got {digest}"
+        )
+    dest.write_bytes(data)
+
+
+def _stage_extras(
+    board: Board,
+    resolved: ResolvedConfig,
+    deploy_dir: Path,
+    staging: Path,
+    system_root: Path,
+) -> None:
+    """Stage the family-specified extra files into the archive."""
+    for name in resolved.system_tarballs:
+        tarball = deploy_dir / name
+        if not tarball.exists():
+            raise FileNotFoundError(f"tarball {name!r} not found in {deploy_dir}")
+        with tarfile.open(tarball) as tar:
+            tar.extractall(system_root, filter="data")
+
+    for archive_path, deploy_name in resolved.deploy_files.items():
+        src = deploy_dir / deploy_name
+        if not src.exists():
+            raise FileNotFoundError(f"{deploy_name!r} not found in {deploy_dir}")
+        shutil.copy2(src.resolve(), _staging_path(staging, archive_path))
+
+    if resolved.family_files:
+        base = family_dir(board)
+        for archive_path, family_name in resolved.family_files.items():
+            src = base / family_name
+            if not src.is_file():
+                raise FileNotFoundError(
+                    f"family file {family_name!r} not found at {src}"
+                )
+            shutil.copy2(src, _staging_path(staging, archive_path))
+
+    for archive_path, content in resolved.generated_files.items():
+        _staging_path(staging, archive_path).write_text(content)
+
+    for archive_path, remote in resolved.remote_files.items():
+        _download(remote, _staging_path(staging, archive_path))
+
+    for archive_path, target in resolved.symlinks.items():
+        link = _staging_path(staging, archive_path)
+        if link.is_symlink() or link.exists():
+            link.unlink()
+        os.symlink(target, link)
 
 
 def _load_template(name: str) -> str:

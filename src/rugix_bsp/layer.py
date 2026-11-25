@@ -12,7 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 LAYERS_COMMON = REPO_ROOT / "layers" / "common"
 
 
-def _family_dir(board: Board) -> Path:
+def family_dir(board: Board) -> Path:
     """Resolve the family package directory on disk."""
     module_name = f"rugix_bsp.families.{board.family.name.replace('-', '_')}"
     module = importlib.import_module(module_name)
@@ -37,8 +37,8 @@ def assemble_layer(
     shutil.copytree(LAYERS_COMMON, layer_dir)
 
     # 2. Copy family-specific boot.cmd into the boot-script recipe.
-    family_dir = _family_dir(board)
-    boot_cmd = family_dir / "boot.cmd"
+    fam_dir = family_dir(board)
+    boot_cmd = fam_dir / "boot.cmd"
     if boot_cmd.exists():
         files_dir = layer_dir / "recipes-bsp" / "rugix-boot-script" / "files"
         files_dir.mkdir(parents=True, exist_ok=True)
@@ -56,9 +56,24 @@ def assemble_layer(
     kernel_dir.mkdir(parents=True, exist_ok=True)
     kernel_recipe = board.family.kernel_recipe
     bbappend = kernel_dir / f"{kernel_recipe}_%.bbappend"
+    fragments = ["rugix.cfg"]
+    for fragment in board.kernel_fragments:
+        src = fam_dir / "kernel" / fragment
+        if not src.is_file():
+            raise FileNotFoundError(f"kernel fragment {fragment!r} not found at {src}")
+        shutil.copy2(src, kernel_dir / "files" / fragment)
+        fragments.append(fragment)
+    src_uri = " ".join(f"file://{name}" for name in fragments)
     bbappend.write_text(
         'FILESEXTRAPATHS:prepend := "${THISDIR}/files:"\n'
-        'SRC_URI:append = " file://rugix.cfg"\n'
+        f'SRC_URI:append = " {src_uri}"\n'
     )
+
+    # 4. Board-selected overlay (extra bbappends/recipes from the family).
+    if board.layer_overlay is not None:
+        overlay = fam_dir / board.layer_overlay
+        if not overlay.is_dir():
+            raise FileNotFoundError(f"layer overlay {overlay} not found")
+        shutil.copytree(overlay, layer_dir, dirs_exist_ok=True)
 
     return layer_dir

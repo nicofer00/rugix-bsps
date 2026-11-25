@@ -17,7 +17,8 @@ def generate_kas_config(
 ) -> dict[str, Any]:
     """Generate a Kas YAML configuration dict from a board + release."""
     family = board.family
-    targets = release.kas_targets or family.kas_targets
+    targets = list(release.kas_targets or family.kas_targets)
+    targets += [t for t in board.extra_kas_targets if t not in targets]
 
     config: dict[str, Any] = {
         "header": {"version": 14},

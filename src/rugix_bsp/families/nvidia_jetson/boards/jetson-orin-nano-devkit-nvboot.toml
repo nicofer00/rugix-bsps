@@ -1,0 +1,21 @@
+[board]
+machine = "jetson-orin-nano-devkit"
+description = "NVIDIA Jetson Orin Nano Developer Kit (NVIDIA rootfs A/B via nvbootctrl, experimental)"
+vendor = "NVIDIA"
+support = "community"
+releases = ["r36.5.2"]
+# UEFI (QSPI) -> L4TLauncher on the config partition (ESP) -> APP / APP_b,
+# driven by a Rugix custom boot flow on nvbootctrl. Needs rootfs A/B enabled
+# in the QSPI firmware (see the SP-Codex Orin OTA test plan).
+boot-flow = "nvbootctrl"
+extra-kas-targets = [
+    "virtual/dtb",
+    "nvidia-kernel-oot",
+    "tegra-firmware",
+    "tegra-redundant-boot-base",
+    "tegra-uefi-prebuilt",
+]
+kernel-fragments = ["tegra-rugix-boot.cfg"]
+layer-overlay = "layer"
+# Use NVIDIA's prebuilt UEFI/L4TLauncher instead of building edk2 from source.
+extra-local-conf = 'PREFERRED_PROVIDER_virtual/bootloader = "tegra-uefi-prebuilt"'
